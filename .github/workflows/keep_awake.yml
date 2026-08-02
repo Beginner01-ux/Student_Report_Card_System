@@ -2,7 +2,6 @@ name: Keep Streamlit App Awake
 
 on:
   schedule:
-    # Runs every 2 hours to keep the app warm and avoid sleep mode
     - cron: '0 */2 * * *'
   workflow_dispatch:
 
@@ -23,57 +22,61 @@ jobs:
           node -e '
           const puppeteer = require("puppeteer");
           (async () => {
-            const browser = await puppeteer.launch({ 
-              headless: "new",
-              args: ["--no-sandbox", "--disable-setuid-sandbox"]
-            });
-            const page = await browser.newPage();
-            
-            await page.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-            
-            // Student Report Card App URL
-            const url = "https://student-report-card-system-6ndewqpxw392f6x6vrtmvw.streamlit.app/";
-            
-            console.log("Navigating to app...");
-            await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90000 });
-            
-            // Wait up to 15 seconds to see if UI buttons render
+            let browser;
             try {
-              await page.waitForSelector("button", { timeout: 15000 });
-            } catch (e) {
-              console.log("No buttons found, checking state...");
-            }
-            
-            // Find the wake up button explicitly
-            const buttons = await page.$$("button");
-            let wakeButton = null;
-            
-            for (const btn of buttons) {
-              const text = await page.evaluate(el => el.textContent, btn);
-              if (text && text.includes("Yes, get this app back up")) {
-                wakeButton = btn;
-                break;
+              console.log("Launching browser...");
+              browser = await puppeteer.launch({ 
+                headless: "new",
+                args: [
+                  "--no-sandbox", 
+                  "--disable-setuid-sandbox",
+                  "--disable-dev-shm-usage",
+                  "--disable-gpu"
+                ]
+              });
+              
+              const page = await browser.newPage();
+              await page.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+              
+              const url = "https://student-report-card-system-6ndewqpxw392f6x6vrtmvw.streamlit.app/";
+              
+              console.log("Navigating to URL...");
+              await page.goto(url, { waitUntil: "networkidle0", timeout: 60000 });
+              
+              // Wait 5 seconds for Streamlit JavaScript JSbundle to initialize
+              await new Promise(r => setTimeout(r, 5000));
+              
+              // Search page HTML directly for the wake-up button text
+              const content = await page.content();
+              
+              if (content.includes("Yes, get this app back up")) {
+                console.log("App is sleeping! Finding button to click...");
+                
+                // Click any button containing the wakeup text
+                const clicked = await page.evaluate(() => {
+                  const buttons = Array.from(document.querySelectorAll("button"));
+                  const target = buttons.find(b => b.textContent.includes("Yes, get this app back up"));
+                  if (target) {
+                    target.click();
+                    return true;
+                  }
+                  return false;
+                });
+                
+                if (clicked) {
+                  console.log("Wake up button clicked successfully! Waiting 45s for container boot...");
+                  await new Promise(r => setTimeout(r, 45000));
+                }
+              } else {
+                console.log("App is already active and awake!");
+                await new Promise(r => setTimeout(r, 5000));
               }
-            }
-            
-            if (wakeButton) {
-              console.log("Wake up button found! Clicking it...");
-              await wakeButton.click();
               
-              console.log("Waiting for app server container to start...");
-              // Wait until the "Zzzz" sleep text disappears
-              await page.waitForFunction(
-                () => !document.body.innerText.includes("This app has gone to sleep"),
-                { timeout: 90000 }
-              );
-              
-              // Give Streamlit time to register active WebSocket connection
-              await new Promise(r => setTimeout(r, 15000));
-              console.log("App successfully woken up!");
-            } else {
-              console.log("App was already awake!");
+            } catch (err) {
+              console.error("Execution error:", err);
+              process.exit(1);
+            } finally {
+              if (browser) await browser.close();
             }
-            
-            await browser.close();
           })();
           '
