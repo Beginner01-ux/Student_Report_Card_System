@@ -23,10 +23,14 @@ jobs:
           node -e '
           const puppeteer = require("puppeteer");
           (async () => {
-            const browser = await puppeteer.launch({ headless: "new" });
+            // Added sandbox bypass flags for GitHub Runner compatibility
+            const browser = await puppeteer.launch({ 
+              headless: "new",
+              args: ["--no-sandbox", "--disable-setuid-sandbox"]
+            });
             const page = await browser.newPage();
             
-            // Your Streamlit App URL
+            // Student Report Card App URL
             const url = "https://student-report-card-system-6ndewqpxw392f6x6vrtmvw.streamlit.app/";
             
             console.log("Navigating to app...");
